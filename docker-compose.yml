@@ -1,0 +1,16 @@
+﻿services:
+  ao-db:
+    image: postgres:17-alpine
+    container_name: postgres_ao
+    restart: always
+    environment:
+      POSTGRES_DB: ao_db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword123
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata_ao:/var/lib/postgresql/data
+
+volumes:
+  pgdata_ao:
