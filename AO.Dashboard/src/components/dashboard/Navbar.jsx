@@ -1,15 +1,17 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Shield, LayoutDashboard, Sliders, Inbox, LogOut, User } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { useAuth } from '../../context/authContext';
 
 export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const user = authService.getCurrentUser();
   const isTutor = user?.role === 'Tutor';
 
   const handleLogout = () => {
-    authService.logout();
+    logout();
     navigate('/login');
   };
 

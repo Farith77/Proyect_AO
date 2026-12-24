@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, Lock, UserPlus, Mail, LogIn } from 'lucide-react';
-import { authService } from '../services/authService';
+import { useAuth } from '../context/authContext';
 
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -43,6 +43,7 @@ function loadGoogleScript() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { login, register, loginWithGoogleCredential } = useAuth();
   const googleButtonRef = useRef(null);
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [email, setEmail] = useState('');
@@ -69,7 +70,7 @@ export default function LoginPage() {
             setError('');
             setIsLoading(true);
             try {
-              await authService.loginWithGoogleCredential(response.credential);
+              await loginWithGoogleCredential(response.credential);
               navigate('/');
             } catch (err) {
               setError(extractErrorMessage(err, 'No se pudo iniciar sesión con Google.'));
@@ -98,7 +99,7 @@ export default function LoginPage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, loginWithGoogleCredential]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -107,9 +108,9 @@ export default function LoginPage() {
     try {
       if (mode === 'register') {
         // La cuenta se crea con rol Tutor y la sesión queda iniciada automáticamente.
-        await authService.register(email.trim(), password);
+        await register(email.trim(), password);
       } else {
-        await authService.login(email.trim(), password);
+        await login(email.trim(), password);
       }
       navigate('/');
     } catch (err) {

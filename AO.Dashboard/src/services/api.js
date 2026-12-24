@@ -33,9 +33,8 @@ api.interceptors.response.use(
     if (status === 401 && !isAuthRequest) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
-      if (window.location.pathname !== '/login') {
-        window.location.replace('/login');
-      }
+      // AuthContext escucha este evento y actualiza el estado de sesión sin recargar.
+      window.dispatchEvent(new Event('ao:unauthorized'));
     }
     return Promise.reject(error);
   }
