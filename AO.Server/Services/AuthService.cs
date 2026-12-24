@@ -26,7 +26,12 @@ public class AuthService
     public AuthService(TelemetryDbContext db, IConfiguration configuration)
     {
         _db = db;
-        string secret = configuration["JwtSettings:SecretKey"] ?? "AO_SuperSecret_Jwt_Signing_Key_2026_AutorreguladorOcio!";
+        string? secret = configuration["JwtSettings:SecretKey"];
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            throw new InvalidOperationException(
+                "Falta JwtSettings__SecretKey. Configúrala como variable de entorno en Render (o en appsettings.Development.json para desarrollo local).");
+        }
         _jwtSecretBytes = Encoding.UTF8.GetBytes(secret);
         _googleClientId = configuration["GoogleAuth:ClientId"]
             ?? "157187721471-vpv1s2r8eu2i5j56cr3usk9t0hk1be9e.apps.googleusercontent.com";

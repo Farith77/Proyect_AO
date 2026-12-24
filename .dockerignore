@@ -1,0 +1,15 @@
+﻿# Build context = raiz del repositorio (necesario porque AO.Server referencia AO.Core)
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+.gitignore
+.vs/
+.idea/
+*.md
+AO.Dashboard/
+AO.Agent/
+AO.Watcher/
+AO.Test/
+installer/

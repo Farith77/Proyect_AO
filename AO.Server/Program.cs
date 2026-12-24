@@ -13,9 +13,20 @@ var builder = WebApplication.CreateBuilder(args);
 
 // 1. Configurar la fuente de datos PostgreSQL habilitando JSON Dinámico
 var connectionString = builder.Configuration.GetConnectionString("PostgreSqlConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Falta ConnectionStrings__PostgreSqlConnection. Configúrala como variable de entorno en Render (o en appsettings.Development.json para desarrollo local).");
+}
 var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
 dataSourceBuilder.EnableDynamicJson();
 var dataSource = dataSourceBuilder.Build();
+
+if (string.IsNullOrWhiteSpace(builder.Configuration["JwtSettings:SecretKey"]))
+{
+    throw new InvalidOperationException(
+        "Falta JwtSettings__SecretKey. Configúrala como variable de entorno en Render (o en appsettings.Development.json para desarrollo local).");
+}
 
 builder.Services.AddDbContext<TelemetryDbContext>(options =>
     options.UseNpgsql(dataSource));
@@ -32,11 +43,14 @@ builder.Services.AddScoped<IMetricsAnalyticsService, MetricsAnalyticsService>();
 builder.Services.AddHostedService<DataRetentionBackgroundService>();
 
 // 3. Habilitar CORS para el Dashboard React (Vite / Vercel / orígenes múltiples) y SignalR
-var allowedOrigin = builder.Configuration["AllowedFrontendOrigin"] ?? "http://localhost:5173";
+var localOrigins = builder.Environment.IsDevelopment()
+    ? new[] { "http://localhost:5173", "http://localhost:3000" }
+    : Array.Empty<string>();
 var configuredOrigins = (builder.Configuration["AllowedFrontendOrigins"] ?? "")
     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-var origins = new[] { "http://localhost:5173", "http://localhost:3000", allowedOrigin }
+var origins = localOrigins
     .Concat(configuredOrigins)
+    .Where(o => !string.IsNullOrWhiteSpace(o))
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
 
@@ -68,6 +82,8 @@ catch (Exception ex)
 app.UseCors("FrontendPolicy");
 
 // 6. Mapeo modular de Endpoints REST y Hub SignalR
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
 app.MapGroup("/api/auth").MapAuthEndpoints();
 app.MapGroup("/api/telemetria").MapTelemetriaEndpoints();
 app.MapGroup("/api/dispositivos").MapDispositivosEndpoints();
