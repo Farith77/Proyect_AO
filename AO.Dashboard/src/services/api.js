@@ -1,4 +1,4 @@
-﻿import axios from 'axios';
+import axios from 'axios';
 
 const TOKEN_KEY = 'ao_auth_token';
 const USER_KEY = 'ao_auth_user';

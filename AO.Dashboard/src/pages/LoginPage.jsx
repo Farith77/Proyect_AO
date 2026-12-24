@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, Lock, UserPlus, LogIn } from 'lucide-react';
 import { authService } from '../services/authService';

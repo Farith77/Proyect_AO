@@ -1,4 +1,4 @@
-﻿import api from './api';
+import api from './api';
 
 const TOKEN_KEY = 'ao_auth_token';
 const USER_KEY = 'ao_auth_user';
