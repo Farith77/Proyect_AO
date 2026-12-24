@@ -27,7 +27,8 @@ api.interceptors.response.use(
     const isAuthRequest =
       requestUrl.includes('/auth/login') ||
       requestUrl.includes('/auth/register') ||
-      requestUrl.includes('/auth/google');
+      requestUrl.includes('/auth/google') ||
+      requestUrl.includes('/auth/me');
 
     if (status === 401 && !isAuthRequest) {
       localStorage.removeItem(TOKEN_KEY);

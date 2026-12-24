@@ -70,6 +70,18 @@ public class AppDbContext : TelemetryDbContext
                 });
         }
 
+        // Compatibilidad: asignar correo a las cuentas semilla si se crearon antes del login por email.
+        var seedTutor = await db.UserAccounts.FirstOrDefaultAsync(u => u.Username == "tutor");
+        if (seedTutor != null && string.IsNullOrWhiteSpace(seedTutor.Email))
+        {
+            seedTutor.Email = "tutor@ao.local";
+        }
+        var seedStudent = await db.UserAccounts.FirstOrDefaultAsync(u => u.Username == "estudiante");
+        if (seedStudent != null && string.IsNullOrWhiteSpace(seedStudent.Email))
+        {
+            seedStudent.Email = "estudiante@ao.local";
+        }
+
         // =====================================================================
         // SEMILLAS DE POLÍTICAS PARA PRIMARIA Y SECUNDARIA (10 a 17 AÑOS)
         // =====================================================================

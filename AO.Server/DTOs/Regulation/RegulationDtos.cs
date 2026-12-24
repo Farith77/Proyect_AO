@@ -8,9 +8,9 @@ namespace AO.Server.DTOs.Regulation;
 // 1. Autenticaci��n y Control de Roles (RF-13)
 // =========================================================================
 
-public record LoginRequestDto(string Username, string Password);
+public record LoginRequestDto(string Email, string Password);
 
-public record RegisterRequestDto(string Username, string Password, string? DisplayName = null);
+public record RegisterRequestDto(string Email, string Password);
 
 public record GoogleLoginRequestDto(string Credential);
 

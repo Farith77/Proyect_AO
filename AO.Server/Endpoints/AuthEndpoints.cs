@@ -22,7 +22,7 @@ public static class AuthEndpoints
             return Results.Ok(auth);
         });
 
-        // POST /api/auth/register (registro público: crea cuenta Estudiante)
+        // POST /api/auth/register (registro con correo + contraseña: crea cuenta Tutor e inicia sesión)
         group.MapPost("/register", async (RegisterRequestDto request, AuthService authService) =>
         {
             var (auth, error) = await authService.RegisterAsync(request);

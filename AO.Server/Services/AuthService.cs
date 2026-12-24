@@ -9,6 +9,7 @@ using AO.Server.DTOs.Regulation;
 using AO.Server.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace AO.Server.Services;
 
@@ -22,10 +23,12 @@ public class AuthService
     private readonly TelemetryDbContext _db;
     private readonly byte[] _jwtSecretBytes;
     private readonly string _googleClientId;
+    private readonly ILogger<AuthService> _logger;
 
-    public AuthService(TelemetryDbContext db, IConfiguration configuration)
+    public AuthService(TelemetryDbContext db, IConfiguration configuration, ILogger<AuthService> logger)
     {
         _db = db;
+        _logger = logger;
         string? secret = configuration["JwtSettings:SecretKey"];
         if (string.IsNullOrWhiteSpace(secret))
         {
@@ -39,17 +42,20 @@ public class AuthService
 
     public async Task<AuthResponseDto?> AuthenticateAsync(LoginRequestDto request)
     {
-        if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.Password))
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
         {
             return null;
         }
 
-        string normalizedUser = request.Username.Trim().ToLowerInvariant();
+        string normalizedEmail = request.Email.Trim().ToLowerInvariant();
         string hash = HashPassword(request.Password);
 
+        // Login por correo; se mantiene compatibilidad con las cuentas semilla (tutor / estudiante).
         UserAccountEntity? account = await _db.UserAccounts
             .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Username.ToLower() == normalizedUser && u.PasswordHash == hash);
+            .FirstOrDefaultAsync(u =>
+                ((u.Email != null && u.Email.ToLower() == normalizedEmail) || u.Username.ToLower() == normalizedEmail)
+                && u.PasswordHash == hash);
 
         if (account == null)
         {
@@ -61,15 +67,12 @@ public class AuthService
 
     public async Task<(AuthResponseDto? Response, string? Error)> RegisterAsync(RegisterRequestDto request)
     {
-        string username = (request.Username ?? string.Empty).Trim();
+        string email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
         string password = request.Password ?? string.Empty;
-        string displayName = string.IsNullOrWhiteSpace(request.DisplayName)
-            ? username
-            : request.DisplayName.Trim();
 
-        if (username.Length < 3 || username.Length > 50)
+        if (!IsValidEmail(email))
         {
-            return (null, "El usuario debe tener entre 3 y 50 caracteres.");
+            return (null, "Ingresa un correo electrónico válido.");
         }
 
         if (password.Length < 6)
@@ -77,30 +80,41 @@ public class AuthService
             return (null, "La contraseña debe tener al menos 6 caracteres.");
         }
 
-        if (!IsValidUsername(username))
-        {
-            return (null, "El usuario solo puede contener letras, números, punto, guion y guion bajo.");
-        }
-
-        string normalizedUser = username.ToLowerInvariant();
-        bool exists = await _db.UserAccounts.AnyAsync(u => u.Username.ToLower() == normalizedUser);
+        bool exists = await _db.UserAccounts.AnyAsync(u =>
+            (u.Email != null && u.Email.ToLower() == email) || u.Username.ToLower() == email);
         if (exists)
         {
-            return (null, "Ese nombre de usuario ya está registrado.");
+            return (null, "Ese correo ya está registrado.");
         }
+
+        string displayName = email[..email.IndexOf('@')];
 
         var account = new UserAccountEntity
         {
-            Username = username,
+            Username = email,
+            Email = email,
             PasswordHash = HashPassword(password),
-            Role = "Estudiante",
+            Role = "Tutor",
             DisplayName = displayName,
             CreatedAtUtc = DateTime.UtcNow
         };
 
         _db.UserAccounts.Add(account);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogError(ex, "No se pudo crear la cuenta '{Email}' en la base de datos.", email);
+            if (IsDuplicateKey(ex))
+            {
+                return (null, "Ese correo ya está registrado.");
+            }
+            return (null, "No se pudo guardar la cuenta en la base de datos. Revisa la conexión y el esquema de Supabase en los logs del servidor.");
+        }
 
+        _logger.LogInformation("Cuenta creada: {Email} (Rol: {Role})", account.Email, account.Role);
         return (IssueToken(account), null);
     }
 
@@ -118,21 +132,25 @@ public class AuthService
         }
         catch (Exception ex)
         {
-            return (null, $"No se pudo validar la cuenta de Google: {ex.Message}");
+            _logger.LogWarning(ex, "Error al contactar tokeninfo de Google.");
+            return (null, "No se pudo validar la credencial con Google. Revisa la conectividad del servidor.");
         }
 
         if (info == null)
         {
-            return (null, "La credencial de Google no es válida.");
+            _logger.LogWarning("Google rechazó la credencial recibida (tokeninfo).");
+            return (null, "La credencial de Google no es válida o expiró.");
         }
 
         if (!string.Equals(info.Aud, _googleClientId, StringComparison.Ordinal))
         {
+            _logger.LogWarning("Google aud={Aud} no coincide con ClientId configurado={ClientId}.", info.Aud, _googleClientId);
             return (null, "La credencial de Google no corresponde a esta aplicación.");
         }
 
         if (!string.Equals(info.EmailVerified, "true", StringComparison.OrdinalIgnoreCase))
         {
+            _logger.LogWarning("Correo de Google no verificado para sub={Sub}.", info.Sub);
             return (null, "El correo de Google no está verificado.");
         }
 
@@ -148,15 +166,15 @@ public class AuthService
 
         if (account == null)
         {
-            string baseUsername = BuildUsernameFromEmail(email);
-            string uniqueUsername = await EnsureUniqueUsernameAsync(baseUsername);
-            string displayName = string.IsNullOrWhiteSpace(info.Name) ? uniqueUsername : info.Name.Trim();
+            string displayName = string.IsNullOrWhiteSpace(info.Name)
+                ? email[..email.IndexOf('@')]
+                : info.Name.Trim();
 
             account = new UserAccountEntity
             {
-                Username = uniqueUsername,
+                Username = email,
                 PasswordHash = string.Empty,
-                Role = "Estudiante",
+                Role = "Tutor",
                 DisplayName = displayName,
                 Email = email,
                 GoogleSubject = subject,
@@ -164,7 +182,16 @@ public class AuthService
             };
 
             _db.UserAccounts.Add(account);
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex)
+            {
+                _logger.LogError(ex, "No se pudo crear la cuenta de Google para {Email}.", email);
+                return (null, "No se pudo guardar la cuenta de Google en la base de datos. Revisa los logs del servidor.");
+            }
+            _logger.LogInformation("Cuenta creada vía Google: {Username} ({Email})", account.Username, email);
         }
         else
         {
@@ -186,7 +213,15 @@ public class AuthService
             }
             if (changed)
             {
-                await _db.SaveChangesAsync();
+                try
+                {
+                    await _db.SaveChangesAsync();
+                }
+                catch (DbUpdateException ex)
+                {
+                    _logger.LogError(ex, "No se pudo vincular la cuenta de Google {Email}.", email);
+                    return (null, "No se pudo vincular la cuenta de Google en la base de datos.");
+                }
             }
         }
 
@@ -306,62 +341,34 @@ public class AuthService
         return Convert.FromBase64String(padded);
     }
 
-    private static bool IsValidUsername(string username)
+    private static bool IsValidEmail(string email)
     {
-        foreach (char c in username)
-        {
-            if (!(char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-'))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static string BuildUsernameFromEmail(string email)
-    {
+        if (email.Length > 200) return false;
         int at = email.IndexOf('@');
-        string local = at > 0 ? email[..at] : email;
-        var sb = new StringBuilder(local.Length);
-        foreach (char c in local)
-        {
-            if (char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-')
-            {
-                sb.Append(char.ToLowerInvariant(c));
-            }
-        }
-
-        string cleaned = sb.Length >= 3 ? sb.ToString() : $"user{Guid.NewGuid():N}"[..10];
-        return cleaned.Length > 30 ? cleaned[..30] : cleaned;
+        if (at < 1 || at != email.LastIndexOf('@') || at == email.Length - 1) return false;
+        if (email.Contains(' ') || email.Contains("..", StringComparison.Ordinal)) return false;
+        string domain = email[(at + 1)..];
+        return domain.Contains('.') && !domain.StartsWith('.') && !domain.EndsWith('.');
     }
 
-    private async Task<string> EnsureUniqueUsernameAsync(string baseUsername)
+    private static bool IsDuplicateKey(DbUpdateException ex)
     {
-        string candidate = baseUsername;
-        int suffix = 1;
-        while (await _db.UserAccounts.AnyAsync(u => u.Username.ToLower() == candidate.ToLower()))
-        {
-            candidate = $"{baseUsername}{suffix}";
-            suffix++;
-            if (suffix > 9999)
-            {
-                candidate = $"{baseUsername}{Guid.NewGuid():N}"[..20];
-                break;
-            }
-        }
-        return candidate;
+        string text = $"{ex.Message} {ex.InnerException?.Message}";
+        return text.Contains("23505", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("duplicate key", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<GoogleTokenInfo?> VerifyGoogleCredentialAsync(string credential)
+    private async Task<GoogleTokenInfo?> VerifyGoogleCredentialAsync(string credential)
     {
         string url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + Uri.EscapeDataString(credential);
         using HttpResponseMessage response = await GoogleHttpClient.GetAsync(url);
+        string json = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
+            _logger.LogWarning("Google tokeninfo devolvió HTTP {Status}: {Body}", (int)response.StatusCode, json);
             return null;
         }
 
-        string json = await response.Content.ReadAsStringAsync();
         return JsonSerializer.Deserialize<GoogleTokenInfo>(json, new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
@@ -373,10 +380,16 @@ public class AuthService
         public string? Aud { get; set; }
         public string? Sub { get; set; }
         public string? Email { get; set; }
-        public string? Email_Verified { get; set; }
+        public JsonElement? Email_Verified { get; set; }
         public string? Name { get; set; }
 
-        // tokeninfo returns email_verified as string "true"/"false"
-        public string? EmailVerified => Email_Verified;
+        // Google tokeninfo devuelve "true" como string, pero toleramos booleano.
+        public string? EmailVerified => Email_Verified?.ValueKind switch
+        {
+            JsonValueKind.String => Email_Verified.Value.GetString(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null
+        };
     }
 }

@@ -4,15 +4,15 @@ const TOKEN_KEY = 'ao_auth_token';
 const USER_KEY = 'ao_auth_user';
 
 export const authService = {
-  login: async (username, password) => {
-    const response = await api.post('/auth/login', { username, password });
+  login: async (email, password) => {
+    const response = await api.post('/auth/login', { email, password });
     const data = response.data;
     authService._persistSession(data);
     return data;
   },
 
-  register: async (username, password, displayName) => {
-    const response = await api.post('/auth/register', { username, password, displayName });
+  register: async (email, password) => {
+    const response = await api.post('/auth/register', { email, password });
     const data = response.data;
     authService._persistSession(data);
     return data;

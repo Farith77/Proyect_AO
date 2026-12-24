@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Shield, Lock, UserPlus, LogIn } from 'lucide-react';
+import { Shield, Lock, UserPlus, Mail, LogIn } from 'lucide-react';
 import { authService } from '../services/authService';
 
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '157187721471-vpv1s2r8eu2i5j56cr3usk9t0hk1be9e.apps.googleusercontent.com';
+
+function extractErrorMessage(err, fallback) {
+  if (!err?.response) {
+    return 'No se pudo conectar con el servidor. Revisa VITE_API_URL y los orígenes CORS en Render.';
+  }
+  const data = err.response.data;
+  if (typeof data === 'string' && data.trim()) return data;
+  return data?.message || fallback;
+}
 
 function loadGoogleScript() {
   if (window.google?.accounts?.id) return Promise.resolve();
@@ -36,9 +45,8 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const googleButtonRef = useRef(null);
   const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
@@ -64,8 +72,7 @@ export default function LoginPage() {
               await authService.loginWithGoogleCredential(response.credential);
               navigate('/');
             } catch (err) {
-              const msg = err?.response?.data?.message;
-              setError(msg || 'No se pudo iniciar sesión con Google.');
+              setError(extractErrorMessage(err, 'No se pudo iniciar sesión con Google.'));
             } finally {
               setIsLoading(false);
             }
@@ -99,17 +106,17 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       if (mode === 'register') {
-        await authService.register(username.trim(), password, displayName.trim());
+        // La cuenta se crea con rol Tutor y la sesión queda iniciada automáticamente.
+        await authService.register(email.trim(), password);
       } else {
-        await authService.login(username.trim(), password);
+        await authService.login(email.trim(), password);
       }
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message;
       if (mode === 'register') {
-        setError(msg || 'No se pudo crear la cuenta. Verifica los datos.');
+        setError(extractErrorMessage(err, 'No se pudo crear la cuenta. Verifica los datos.'));
       } else {
-        setError(msg || 'Usuario o contraseña incorrectos.');
+        setError(extractErrorMessage(err, 'Correo o contraseña incorrectos.'));
       }
     } finally {
       setIsLoading(false);
@@ -151,47 +158,42 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === 'register' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nombre para mostrar</label>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Correo electrónico</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                placeholder="Ej: Mamá, Papá, Estudiante"
-                maxLength={80}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="tutor@correo.com"
+                autoComplete="email"
+                required
+                maxLength={200}
               />
             </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Usuario</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-              autoComplete="username"
-              required
-              minLength={3}
-              maxLength={50}
-            />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Contraseña</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              required
-              minLength={mode === 'register' ? 6 : 1}
-            />
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="••••••••"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                required
+                minLength={mode === 'register' ? 6 : 1}
+              />
+            </div>
             {mode === 'register' && (
-              <p className="mt-1 text-[11px] text-slate-400">Mínimo 6 caracteres. La cuenta se crea con rol Estudiante.</p>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Mínimo 6 caracteres. Al crear la cuenta ingresarás directamente como Tutor.
+              </p>
             )}
           </div>
 
@@ -202,12 +204,12 @@ export default function LoginPage() {
             disabled={isLoading}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60"
           >
-            {mode === 'register' ? <UserPlus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            {mode === 'register' ? <UserPlus className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
             <span>
               {isLoading
                 ? 'Procesando...'
                 : mode === 'register'
-                  ? 'Crear cuenta'
+                  ? 'Crear cuenta e ingresar'
                   : 'Iniciar sesión'}
             </span>
           </button>
@@ -230,11 +232,6 @@ export default function LoginPage() {
             </p>
           )}
         </div>
-
-        <p className="text-[11px] text-slate-400 text-center">
-          <LogIn className="w-3 h-3 inline mr-1 align-text-bottom" />
-          Las cuentas de demostración fueron deshabilitadas para producción.
-        </p>
       </div>
     </div>
   );
