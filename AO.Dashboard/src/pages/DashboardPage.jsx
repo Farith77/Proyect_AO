@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
-import { PieChart, Clock, MonitorSmartphone, BookOpen, Gamepad2, ShieldAlert, Link2 } from 'lucide-react';
+import { PieChart, Clock, MonitorSmartphone, BookOpen, Gamepad2, ShieldAlert, Link2, Users } from 'lucide-react';
 import Navbar from '../components/dashboard/Navbar';
 import Card from '../components/dashboard/Card';
 import DeviceTable from '../components/dashboard/DeviceTable';
 import AppUsageChart from '../components/dashboard/AppUsageChart';
 import PairDeviceModal from '../components/dashboard/PairDeviceModal';
+import JoinFamilyModal from '../components/dashboard/JoinFamilyModal';
 import { dashboardService } from '../services/dashboardService';
 import { authService } from '../services/authService';
+import { familyService } from '../services/familyService';
 import DateFilter from '../components/dashboard/DateFilter';
 import { useSelectedDate } from '../hooks/useSelectedDate';
 import { useVisiblePolling } from '../hooks/useVisiblePolling';
@@ -33,8 +35,21 @@ export default function DashboardPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isPairModalOpen, setIsPairModalOpen] = useState(false);
+  const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
+  const [familyInfo, setFamilyInfo] = useState(null);
 
   const { selectedDate, setSelectedDate, isToday } = useSelectedDate();
+
+  const fetchFamilyInfo = useCallback(async () => {
+    try {
+      const info = await familyService.getMe();
+      setFamilyInfo(info);
+    } catch {
+      // no-op
+    }
+  }, []);
+
+  useEffect(() => { fetchFamilyInfo(); }, [fetchFamilyInfo]);
 
   const fetchData = useCallback(async (showLoader = true) => {
     if (showLoader) setIsLoading(true);
@@ -206,14 +221,26 @@ export default function DashboardPage() {
           icon={MonitorSmartphone}
           rightAction={
             role === 'Tutor' ? (
-              <button
-                type="button"
-                onClick={() => setIsPairModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Vincular PC</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {familyInfo && !familyInfo.hasFamily && (
+                  <button
+                    type="button"
+                    onClick={() => setIsJoinModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Unirse</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsPairModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Vincular PC</span>
+                </button>
+              </div>
             ) : (
               'Selecciona un equipo para ver su billetera y detalle'
             )
@@ -226,7 +253,12 @@ export default function DashboardPage() {
       <PairDeviceModal
         isOpen={isPairModalOpen}
         onClose={() => setIsPairModalOpen(false)}
-        onPaired={() => fetchData(false)}
+        onPaired={() => { fetchData(false); fetchFamilyInfo(); }}
+      />
+      <JoinFamilyModal
+        isOpen={isJoinModalOpen}
+        onClose={() => setIsJoinModalOpen(false)}
+        onJoined={() => { fetchData(false); fetchFamilyInfo(); }}
       />
     </div>
   );
