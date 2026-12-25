@@ -19,3 +19,7 @@ telemetria_local.db
 appsettings.Development.json
 .env
 .env.local
+
+# Salidas de publish e instaladores compilados
+publish/
+installer/output/
