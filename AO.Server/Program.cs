@@ -91,6 +91,7 @@ app.MapGroup("/api/dashboard").MapDashboardEndpoints();
 app.MapGroup("/api/policies").MapPoliciesEndpoints();
 app.MapGroup("/api/grayzone").MapGrayZoneEndpoints();
 app.MapGroup("/api/wallet").MapWalletEndpoints();
+app.MapGroup("/api/family").MapFamilyEndpoints();
 
 app.MapHub<ControlHub>("/hubs/control");
 

@@ -28,5 +28,13 @@ public class UserAccountEntity
     /// </summary>
     public string? GoogleSubject { get; set; }
 
+    public int? FamilyId { get; set; }
+    public FamilyEntity? Family { get; set; }
+
+    /// <summary>
+    /// Rol dentro de la familia: "AdminTutor" o "CoTutor". Null si no pertenece a una familia.
+    /// </summary>
+    public string? FamilyRole { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

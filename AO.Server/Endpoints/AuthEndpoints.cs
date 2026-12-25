@@ -1,8 +1,10 @@
-﻿using AO.Server.DTOs.Regulation;
+﻿using AO.Server.Data;
+using AO.Server.DTOs.Regulation;
 using AO.Server.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 
 namespace AO.Server.Endpoints;
 
@@ -47,21 +49,31 @@ public static class AuthEndpoints
         });
 
         // GET /api/auth/me
-        group.MapGet("/me", (HttpContext httpContext, AuthService authService) =>
+        group.MapGet("/me", async (HttpContext httpContext, AuthService authService, TelemetryDbContext db) =>
         {
             string? authHeader = httpContext.Request.Headers.Authorization;
-            var (isValid, username, role, displayName) = authService.ValidateJwtToken(authHeader);
+            var (isValid, userId, username, role, displayName) = authService.ValidateJwtToken(authHeader);
 
             if (!isValid)
             {
                 return Results.Unauthorized();
             }
 
+            var user = await db.UserAccounts.AsNoTracking()
+                .Include(u => u.Family)
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
             return Results.Ok(new
             {
+                id = userId,
                 username,
                 role,
-                displayName
+                displayName,
+                email = user?.Email,
+                familyId = user?.FamilyId,
+                familyRole = user?.FamilyRole,
+                familyName = user?.Family?.Name,
+                hasFamily = user?.FamilyId != null
             });
         });
 

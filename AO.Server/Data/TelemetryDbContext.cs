@@ -26,6 +26,8 @@ public class TelemetryDbContext : DbContext
     public DbSet<UnknownResourceEntity> UnknownResources => Set<UnknownResourceEntity>();
     public DbSet<UserAccountEntity> UserAccounts => Set<UserAccountEntity>();
     public DbSet<DevicePairingEntity> DevicePairings => Set<DevicePairingEntity>();
+    public DbSet<FamilyEntity> Families => Set<FamilyEntity>();
+    public DbSet<FamilyInviteEntity> FamilyInvites => Set<FamilyInviteEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,8 +35,15 @@ public class TelemetryDbContext : DbContext
 
         modelBuilder.ApplyConfiguration(new TelemetryRecordConfig());
 
-        modelBuilder.Entity<Workstation>()
-            .HasKey(w => w.MacAddress);
+        modelBuilder.Entity<Workstation>(b =>
+        {
+            b.HasKey(w => w.MacAddress);
+            b.HasOne(w => w.Family)
+                .WithMany(f => f.Workstations)
+                .HasForeignKey(w => w.FamilyId)
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasIndex(w => w.FamilyId);
+        });
 
         modelBuilder.Entity<PolicyRuleEntity>(b =>
         {
@@ -43,6 +52,11 @@ public class TelemetryDbContext : DbContext
             b.Property(p => p.ProcessName).HasMaxLength(150);
             b.Property(p => p.Pattern).HasMaxLength(300);
             b.HasIndex(p => new { p.Color, p.Scope });
+            b.HasIndex(p => p.FamilyId);
+            b.HasOne<FamilyEntity>()
+                .WithMany()
+                .HasForeignKey(p => p.FamilyId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<LexicalTokenEntity>(b =>
@@ -50,7 +64,13 @@ public class TelemetryDbContext : DbContext
             b.ToTable("LexicalTokens");
             b.HasKey(t => t.Id);
             b.Property(t => t.Token).IsRequired().HasMaxLength(200);
-            b.HasIndex(t => t.Token).IsUnique();
+            // Unicidad por familia (permite clonar tokens plantilla por hogar). Null = plantilla global.
+            b.HasIndex(t => new { t.FamilyId, t.Token }).IsUnique();
+            b.HasIndex(t => t.FamilyId);
+            b.HasOne<FamilyEntity>()
+                .WithMany()
+                .HasForeignKey(t => t.FamilyId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<WalletStateEntity>(b =>
@@ -86,6 +106,23 @@ public class TelemetryDbContext : DbContext
             b.HasKey(u => u.Id);
             b.Property(u => u.Username).IsRequired().HasMaxLength(100);
             b.HasIndex(u => u.Username).IsUnique();
+            b.Property(u => u.FamilyRole).HasMaxLength(30);
+            b.HasOne(u => u.Family)
+                .WithMany(f => f.Members)
+                .HasForeignKey(u => u.FamilyId)
+                .OnDelete(DeleteBehavior.SetNull);
+            b.HasIndex(u => u.FamilyId);
+        });
+
+        modelBuilder.Entity<FamilyEntity>(b =>
+        {
+            b.ToTable("Families");
+            b.HasKey(f => f.Id);
+            b.Property(f => f.Name).IsRequired().HasMaxLength(120);
+            b.HasOne(f => f.AdminTutor)
+                .WithMany()
+                .HasForeignKey(f => f.AdminTutorId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<DevicePairingEntity>(b =>
@@ -97,6 +134,20 @@ public class TelemetryDbContext : DbContext
             b.Property(p => p.MacAddress).IsRequired().HasMaxLength(64);
             b.Property(p => p.Hostname).HasMaxLength(150);
             b.Property(p => p.Status).IsRequired().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<FamilyInviteEntity>(b =>
+        {
+            b.ToTable("FamilyInvites");
+            b.HasKey(i => i.Id);
+            b.Property(i => i.Code).IsRequired().HasMaxLength(16);
+            b.HasIndex(i => i.Code).IsUnique();
+            b.Property(i => i.Status).IsRequired().HasMaxLength(20);
+            b.HasOne(i => i.Family)
+                .WithMany()
+                .HasForeignKey(i => i.FamilyId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(i => new { i.FamilyId, i.Status });
         });
     }
 }

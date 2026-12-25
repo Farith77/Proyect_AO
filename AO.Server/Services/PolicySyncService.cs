@@ -65,16 +65,36 @@ public partial class PolicySyncService
     /// </summary>
     public async Task<object> BuildSyncPackageForWorkstationAsync(string? macAddress)
     {
-        var rules = await _db.PolicyRules
-            .AsNoTracking()
-            .Where(r => r.IsEnabled)
+        int? familyId = null;
+        if (!string.IsNullOrWhiteSpace(macAddress))
+        {
+            familyId = await _db.Workstations
+                .AsNoTracking()
+                .Where(w => w.MacAddress == macAddress)
+                .Select(w => w.FamilyId)
+                .FirstOrDefaultAsync();
+        }
+
+        var rulesQuery = _db.PolicyRules.AsNoTracking().Where(r => r.IsEnabled);
+        var tokensQuery = _db.LexicalTokens.AsNoTracking();
+        if (familyId.HasValue)
+        {
+            rulesQuery = rulesQuery.Where(r => r.FamilyId == familyId.Value);
+            tokensQuery = tokensQuery.Where(t => t.FamilyId == familyId.Value);
+        }
+        else
+        {
+            rulesQuery = rulesQuery.Where(r => r.FamilyId == null);
+            tokensQuery = tokensQuery.Where(t => t.FamilyId == null);
+        }
+
+        var rules = await rulesQuery
             .OrderByDescending(r => r.Priority)
             .ThenBy(r => r.Id)
             .Select(r => r.ToDomainModel())
             .ToListAsync();
 
-        var tokens = await _db.LexicalTokens
-            .AsNoTracking()
+        var tokens = await tokensQuery
             .OrderBy(t => t.Id)
             .Select(t => t.ToDomainModel())
             .ToListAsync();
@@ -108,18 +128,23 @@ public partial class PolicySyncService
     /// Simula en tiempo real cómo clasificará el motor de 5 niveles + Naive Bayes a partir de una entrada unificada ("Omnibox")
     /// o de campos individuales (RF-11).
     /// </summary>
-    public async Task<PolicySimulationResponseDto> SimulateEvaluationAsync(PolicySimulationRequestDto request)
+    public async Task<PolicySimulationResponseDto> SimulateEvaluationAsync(PolicySimulationRequestDto request, int? familyId = null)
     {
-        var rules = await _db.PolicyRules
-            .AsNoTracking()
-            .Where(r => r.IsEnabled)
-            .Select(r => r.ToDomainModel())
-            .ToListAsync();
+        var rulesQuery = _db.PolicyRules.AsNoTracking().Where(r => r.IsEnabled);
+        var tokensQuery = _db.LexicalTokens.AsNoTracking();
+        if (familyId.HasValue)
+        {
+            rulesQuery = rulesQuery.Where(r => r.FamilyId == familyId.Value);
+            tokensQuery = tokensQuery.Where(t => t.FamilyId == familyId.Value);
+        }
+        else
+        {
+            rulesQuery = rulesQuery.Where(r => r.FamilyId == null);
+            tokensQuery = tokensQuery.Where(t => t.FamilyId == null);
+        }
 
-        var tokens = await _db.LexicalTokens
-            .AsNoTracking()
-            .Select(t => t.ToDomainModel())
-            .ToListAsync();
+        var rules = await rulesQuery.Select(r => r.ToDomainModel()).ToListAsync();
+        var tokens = await tokensQuery.Select(t => t.ToDomainModel()).ToListAsync();
 
         var classifier = new NaiveBayesLexicalClassifier(tokens, thresholdTheta: 10.0);
         var evaluator = new PolicyEvaluator(rules, classifier);
@@ -234,7 +259,7 @@ public partial class PolicySyncService
     /// <summary>
     /// Cataloga un recurso de la Bandeja de Revisión de Zona Gris en 1 clic (RF-12).
     /// </summary>
-    public async Task<UnknownResourceEntity?> ClassifyGrayZoneResourceAsync(int unknownResourceId, GrayZoneClassifyRequestDto request)
+    public async Task<UnknownResourceEntity?> ClassifyGrayZoneResourceAsync(int unknownResourceId, GrayZoneClassifyRequestDto request, int? familyId = null)
     {
         UnknownResourceEntity? resource = await _db.UnknownResources.FirstOrDefaultAsync(u => u.Id == unknownResourceId);
         if (resource == null) return null;
@@ -257,7 +282,8 @@ public partial class PolicySyncService
                 Priority = request.RuleScope == MatchScope.Compound ? 50 : 10,
                 IsEnabled = true,
                 Description = $"Catalogado desde Zona Gris ({resource.ProcessName})",
-                UpdatedAtUtc = DateTime.UtcNow
+                UpdatedAtUtc = DateTime.UtcNow,
+                FamilyId = familyId
             });
         }
 
@@ -274,13 +300,13 @@ public partial class PolicySyncService
 
             foreach (string word in words)
             {
-                await UpsertAndIncrementTokenWeightAsync(word, 1, request.TargetColor, weight);
+                await UpsertAndIncrementTokenWeightAsync(word, 1, request.TargetColor, weight, familyId);
             }
 
             if (words.Length >= 2)
             {
                 string bigram = $"{words[0]} {words[1]}";
-                await UpsertAndIncrementTokenWeightAsync(bigram, 2, request.TargetColor, weight + 5);
+                await UpsertAndIncrementTokenWeightAsync(bigram, 2, request.TargetColor, weight + 5, familyId);
             }
         }
 
@@ -296,10 +322,10 @@ public partial class PolicySyncService
         await _hubContext.Clients.Group(ControlHub.AgentsGroup).SendAsync("SyncPoliciesNow");
     }
 
-    private async Task UpsertAndIncrementTokenWeightAsync(string tokenKey, int wordCount, ListColor color, int weight)
+    private async Task UpsertAndIncrementTokenWeightAsync(string tokenKey, int wordCount, ListColor color, int weight, int? familyId)
     {
         LexicalTokenEntity? tokenEntity = await _db.LexicalTokens
-            .FirstOrDefaultAsync(t => t.Token == tokenKey);
+            .FirstOrDefaultAsync(t => t.Token == tokenKey && t.FamilyId == familyId);
 
         if (tokenEntity == null)
         {
@@ -307,7 +333,8 @@ public partial class PolicySyncService
             {
                 Token = tokenKey,
                 WordCount = wordCount,
-                UpdatedAtUtc = DateTime.UtcNow
+                UpdatedAtUtc = DateTime.UtcNow,
+                FamilyId = familyId
             };
             _db.LexicalTokens.Add(tokenEntity);
         }

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AO.Server.Endpoints;
 
@@ -19,6 +20,25 @@ public static class WalletEndpoints
 {
     public static RouteGroupBuilder MapWalletEndpoints(this RouteGroupBuilder group)
     {
+        group.RequireJwt();
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            string? mac = http.Request.RouteValues["macAddress"]?.ToString()
+                ?? http.Request.Query["macAddress"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(mac)) return await next(context);
+
+            var auth = http.Items["AuthUser"] as AuthUserContext;
+            if (auth == null) return Results.Unauthorized();
+            var db = http.RequestServices.GetRequiredService<TelemetryDbContext>();
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user?.FamilyId == null) return Results.Json(new { message = "No perteneces a una familia." }, statusCode: StatusCodes.Status403Forbidden);
+
+            bool owns = await db.Workstations.AsNoTracking().AnyAsync(w => w.MacAddress == mac && w.FamilyId == user.FamilyId);
+            if (!owns) return Results.Json(new { message = "No tienes acceso a este dispositivo." }, statusCode: StatusCodes.Status403Forbidden);
+
+            return await next(context);
+        });
         // 1. GET /api/wallet/{macAddress} (Estado en tiempo real de saldo, deuda, tasa R, P, D_max y últimas transacciones - RF-13)
         group.MapGet("/{macAddress}", async (string macAddress, TelemetryDbContext db) =>
         {

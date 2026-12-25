@@ -18,6 +18,11 @@ public class PolicyRuleEntity
     public string? Description { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Familia/hogar dueño de esta regla. Null = plantilla global (compatibilidad).
+    /// </summary>
+    public int? FamilyId { get; set; }
+
     public PolicyRule ToDomainModel() => new()
     {
         Id = Id,

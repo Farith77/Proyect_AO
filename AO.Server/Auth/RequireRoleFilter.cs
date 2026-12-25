@@ -29,7 +29,7 @@ public sealed class RequireRoleFilter : IEndpointFilter
 
         AuthService authService = context.HttpContext.RequestServices.GetRequiredService<AuthService>();
         string? authHeader = context.HttpContext.Request.Headers.Authorization;
-        var (isValid, username, role, displayName) = authService.ValidateJwtToken(authHeader);
+        var (isValid, userId, username, role, displayName) = authService.ValidateJwtToken(authHeader);
 
         if (!isValid)
         {
@@ -42,12 +42,12 @@ public sealed class RequireRoleFilter : IEndpointFilter
             return Results.Json(new { message = "No tienes permisos para realizar esta acción." }, statusCode: StatusCodes.Status403Forbidden);
         }
 
-        context.HttpContext.Items["AuthUser"] = new AuthUserContext(username, role, displayName);
+        context.HttpContext.Items["AuthUser"] = new AuthUserContext(userId, username, role, displayName);
         return await next(context);
     }
 }
 
-public sealed record AuthUserContext(string Username, string Role, string DisplayName);
+public sealed record AuthUserContext(int UserId, string Username, string Role, string DisplayName);
 
 public static class AuthEndpointExtensions
 {

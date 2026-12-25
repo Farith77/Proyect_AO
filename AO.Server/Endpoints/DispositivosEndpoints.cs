@@ -22,11 +22,20 @@ public static class DispositivosEndpoints
         // Por defecto requiere JWT; los endpoints del agente (/pair/request y /pair/poll) son anónimos.
         group.RequireJwt();
 
-        // 1. GET /api/dispositivos (Sin exponer DeviceToken)
-        group.MapGet("/", async (TelemetryDbContext context) =>
+        // 1. GET /api/dispositivos (solo dispositivos del hogar del tutor autenticado)
+        group.MapGet("/", async (HttpContext httpContext, TelemetryDbContext db) =>
         {
-            var workstations = await context.Workstations
+            var auth = (AuthUserContext)httpContext.Items["AuthUser"]!;
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user == null) return Results.Unauthorized();
+            if (user.FamilyId == null)
+            {
+                return Results.Ok(Array.Empty<object>());
+            }
+
+            var workstations = await db.Workstations
                 .AsNoTracking()
+                .Where(w => w.FamilyId == user.FamilyId)
                 .Select(w => new
                 {
                     w.MacAddress,
@@ -151,6 +160,12 @@ public static class DispositivosEndpoints
                 return Results.BadRequest(new { message = "Asigna un nombre de estudiante o perfil." });
             }
 
+            var authUser = httpContext.Items["AuthUser"] as AuthUserContext;
+            if (authUser == null) return Results.Unauthorized();
+
+            var tutor = await db.UserAccounts.FirstOrDefaultAsync(u => u.Id == authUser.UserId);
+            if (tutor == null) return Results.Unauthorized();
+
             var pairing = await db.DevicePairings
                 .FirstOrDefaultAsync(p => p.PairingCode == normalizedCode);
 
@@ -171,14 +186,29 @@ public static class DispositivosEndpoints
                 return Results.BadRequest(new { message = "El código expiró. Genera uno nuevo en la computadora." });
             }
 
-            var authUser = httpContext.Items["AuthUser"] as AuthUserContext;
-            string tutorUsername = authUser?.Username ?? "tutor";
+            // Primera vinculación del tutor: crear hogar (modelo Household). No se crea al registrarse.
+            if (tutor.FamilyId == null)
+            {
+                var family = new FamilyEntity
+                {
+                    Name = "Mi familia",
+                    AdminTutorId = tutor.Id,
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+                db.Families.Add(family);
+                await db.SaveChangesAsync();
+
+                tutor.FamilyId = family.Id;
+                tutor.FamilyRole = "AdminTutor";
+                await AppDbContext.CloneGlobalCatalogToFamilyAsync(db, family.Id);
+            }
+
             string deviceToken = GenerateSecureDeviceToken();
             DateTime now = DateTime.UtcNow;
 
             pairing.Status = "approved";
             pairing.StudentProfile = profile;
-            pairing.ApprovedByTutor = tutorUsername;
+            pairing.ApprovedByTutor = tutor.Username;
             pairing.IssuedDeviceToken = deviceToken;
             pairing.ApprovedAtUtc = now;
 
@@ -193,18 +223,26 @@ public static class DispositivosEndpoints
                     Hostname = string.IsNullOrWhiteSpace(pairing.Hostname) ? "PC Estudiante" : pairing.Hostname,
                     RolAsignado = profile,
                     DeviceToken = deviceToken,
-                    LinkedByTutor = tutorUsername,
-                    LinkedAtUtc = now
+                    LinkedByTutor = tutor.Username,
+                    LinkedAtUtc = now,
+                    FamilyId = tutor.FamilyId
                 };
                 db.Workstations.Add(workstation);
             }
             else
             {
+                // Si el dispositivo ya pertenece a otra familia, no permitir secuestro.
+                if (workstation.FamilyId != null && workstation.FamilyId != tutor.FamilyId)
+                {
+                    return Results.Conflict(new { message = "Este dispositivo ya está vinculado a otro hogar." });
+                }
+
                 workstation.Hostname = string.IsNullOrWhiteSpace(pairing.Hostname) ? workstation.Hostname : pairing.Hostname;
                 workstation.RolAsignado = profile;
                 workstation.DeviceToken = deviceToken;
-                workstation.LinkedByTutor = tutorUsername;
+                workstation.LinkedByTutor = tutor.Username;
                 workstation.LinkedAtUtc = now;
+                workstation.FamilyId = tutor.FamilyId;
             }
 
             await db.SaveChangesAsync();

@@ -228,11 +228,11 @@ public class AuthService
         return (IssueToken(account), null);
     }
 
-    public (bool IsValid, string Username, string Role, string DisplayName) ValidateJwtToken(string? bearerToken)
+    public (bool IsValid, int UserId, string Username, string Role, string DisplayName) ValidateJwtToken(string? bearerToken)
     {
         if (string.IsNullOrWhiteSpace(bearerToken))
         {
-            return (false, string.Empty, string.Empty, string.Empty);
+            return (false, 0, string.Empty, string.Empty, string.Empty);
         }
 
         string token = bearerToken.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
@@ -242,7 +242,7 @@ public class AuthService
         string[] parts = token.Split('.');
         if (parts.Length != 3)
         {
-            return (false, string.Empty, string.Empty, string.Empty);
+            return (false, 0, string.Empty, string.Empty, string.Empty);
         }
 
         string unsignedToken = $"{parts[0]}.{parts[1]}";
@@ -252,7 +252,7 @@ public class AuthService
                 Encoding.ASCII.GetBytes(parts[2]),
                 Encoding.ASCII.GetBytes(expectedSig)))
         {
-            return (false, string.Empty, string.Empty, string.Empty);
+            return (false, 0, string.Empty, string.Empty, string.Empty);
         }
 
         try
@@ -266,19 +266,26 @@ public class AuthService
                 long expUnix = expProp.GetInt64();
                 if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > expUnix)
                 {
-                    return (false, string.Empty, string.Empty, string.Empty);
+                    return (false, 0, string.Empty, string.Empty, string.Empty);
                 }
+            }
+
+            int uid = 0;
+            if (root.TryGetProperty("uid", out var u))
+            {
+                if (u.ValueKind == JsonValueKind.Number) uid = u.GetInt32();
+                else if (u.ValueKind == JsonValueKind.String) int.TryParse(u.GetString(), out uid);
             }
 
             string sub = root.TryGetProperty("sub", out var s) ? s.GetString() ?? "" : "";
             string role = root.TryGetProperty("role", out var r) ? r.GetString() ?? "" : "";
             string name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
 
-            return (true, sub, role, name);
+            return (true, uid, sub, role, name);
         }
         catch
         {
-            return (false, string.Empty, string.Empty, string.Empty);
+            return (false, 0, string.Empty, string.Empty, string.Empty);
         }
     }
 
@@ -297,7 +304,10 @@ public class AuthService
             Username: account.Username,
             Role: account.Role,
             DisplayName: account.DisplayName,
-            ExpiresAtUtc: expiresUtc);
+            ExpiresAtUtc: expiresUtc,
+            FamilyId: account.FamilyId,
+            FamilyRole: account.FamilyRole,
+            FamilyName: account.Family?.Name);
     }
 
     private string GenerateJwtToken(UserAccountEntity account, DateTime expiresUtc)
@@ -305,6 +315,7 @@ public class AuthService
         string headerJson = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
         string payloadJson = JsonSerializer.Serialize(new
         {
+            uid = account.Id,
             sub = account.Username,
             role = account.Role,
             name = account.DisplayName,

@@ -22,9 +22,19 @@ public static class GrayZoneEndpoints
         group.MapGet("/", async (
             [FromQuery] string? macAddress,
             [FromQuery] bool includeResolved,
+            HttpContext httpContext,
             TelemetryDbContext db) =>
         {
-            var query = db.UnknownResources.AsNoTracking().AsQueryable();
+            var auth = (AuthUserContext)httpContext.Items["AuthUser"]!;
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user?.FamilyId == null) return Results.Ok(Array.Empty<object>());
+
+            var familyMacs = db.Workstations.AsNoTracking()
+                .Where(w => w.FamilyId == user.FamilyId)
+                .Select(w => w.MacAddress);
+
+            var query = db.UnknownResources.AsNoTracking()
+                .Where(u => familyMacs.Contains(u.WorkstationId));
 
             if (!string.IsNullOrWhiteSpace(macAddress))
             {
@@ -49,9 +59,20 @@ public static class GrayZoneEndpoints
         group.MapPost("/{id:int}/classify", async (
             int id,
             GrayZoneClassifyRequestDto request,
+            HttpContext httpContext,
+            TelemetryDbContext db,
             PolicySyncService syncService) =>
         {
-            var resolved = await syncService.ClassifyGrayZoneResourceAsync(id, request);
+            var auth = (AuthUserContext)httpContext.Items["AuthUser"]!;
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user?.FamilyId == null) return Results.Forbid();
+
+            var resource = await db.UnknownResources.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+            if (resource == null) return Results.NotFound("No se encontró el recurso en la Zona Gris.");
+            bool owns = await db.Workstations.AsNoTracking().AnyAsync(w => w.MacAddress == resource.WorkstationId && w.FamilyId == user.FamilyId);
+            if (!owns) return Results.Forbid();
+
+            var resolved = await syncService.ClassifyGrayZoneResourceAsync(id, request, user.FamilyId);
             if (resolved == null)
             {
                 return Results.NotFound("No se encontró el recurso en la Zona Gris.");
@@ -65,10 +86,17 @@ public static class GrayZoneEndpoints
         });
 
         // 3. DELETE /api/grayzone/{id} (Descartar elemento de la bandeja)
-        group.MapDelete("/{id:int}", async (int id, TelemetryDbContext db) =>
+        group.MapDelete("/{id:int}", async (int id, HttpContext httpContext, TelemetryDbContext db) =>
         {
+            var auth = (AuthUserContext)httpContext.Items["AuthUser"]!;
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user?.FamilyId == null) return Results.Forbid();
+
             var entity = await db.UnknownResources.FirstOrDefaultAsync(u => u.Id == id);
             if (entity == null) return Results.NotFound();
+
+            bool owns = await db.Workstations.AsNoTracking().AnyAsync(w => w.MacAddress == entity.WorkstationId && w.FamilyId == user.FamilyId);
+            if (!owns) return Results.Forbid();
 
             db.UnknownResources.Remove(entity);
             await db.SaveChangesAsync();

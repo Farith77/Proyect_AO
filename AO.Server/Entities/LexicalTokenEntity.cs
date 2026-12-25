@@ -16,6 +16,11 @@ public class LexicalTokenEntity
     public int RedCount { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Familia/hogar dueño de este token. Null = plantilla global (compatibilidad).
+    /// </summary>
+    public int? FamilyId { get; set; }
+
     public LexicalToken ToDomainModel() => new()
     {
         Id = Id,

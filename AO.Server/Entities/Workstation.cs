@@ -21,6 +21,12 @@ public class Workstation
 
     public DateTime? LinkedAtUtc { get; set; }
 
+    /// <summary>
+    /// Familia/hogar al que pertenece este dispositivo.
+    /// </summary>
+    public int? FamilyId { get; set; }
+    public FamilyEntity? Family { get; set; }
+
     // Relación uno a muchos: Una PC tiene muchos registros de telemetría
     public ICollection<TelemetryRecord> TelemetryRecords { get; set; } = new List<TelemetryRecord>();
 }

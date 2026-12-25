@@ -19,7 +19,15 @@ public record AuthResponseDto(
     string Username,
     string Role,
     string DisplayName,
-    DateTime ExpiresAtUtc);
+    DateTime ExpiresAtUtc,
+    int? FamilyId = null,
+    string? FamilyRole = null,
+    string? FamilyName = null);
+
+public record FamilyInviteCreateResponseDto(string Code, DateTime ExpiresAtUtc);
+public record FamilyJoinRequestDto(string Code);
+public record FamilyMemberDto(int Id, string Username, string DisplayName, string? Email, string? FamilyRole, bool IsCurrentUser);
+public record FamilyInfoDto(int Id, string Name, string MyRole, bool CanManageMembers, List<FamilyMemberDto> Members);
 
 // =========================================================================
 // 2. Pol��ticas, Diccionario LǸxico Naive Bayes y Simulador (RF-11)

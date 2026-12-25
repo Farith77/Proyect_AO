@@ -1,10 +1,14 @@
 ﻿using System;
+using System.Linq;
 using AO.Server.Auth;
+using AO.Server.Data;
 using AO.Server.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AO.Server.Endpoints;
 
@@ -13,6 +17,23 @@ public static class DashboardEndpoints
     public static RouteGroupBuilder MapDashboardEndpoints(this RouteGroupBuilder group)
     {
         group.RequireJwt();
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            string? mac = http.Request.Query["macAddress"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(mac)) return await next(context);
+
+            var auth = http.Items["AuthUser"] as AuthUserContext;
+            if (auth == null) return Results.Unauthorized();
+            var db = http.RequestServices.GetRequiredService<TelemetryDbContext>();
+            var user = await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(u => u.Id == auth.UserId);
+            if (user?.FamilyId == null) return Results.Json(new { message = "No perteneces a una familia." }, statusCode: StatusCodes.Status403Forbidden);
+
+            bool owns = await db.Workstations.AsNoTracking().AnyAsync(w => w.MacAddress == mac && w.FamilyId == user.FamilyId);
+            if (!owns) return Results.Json(new { message = "No tienes acceso a este dispositivo." }, statusCode: StatusCodes.Status403Forbidden);
+
+            return await next(context);
+        });
 
         // 1. Resumen completo del día (incluye minutos por color WHITE/YELLOW/BLACK, bloqueos RED y saldo actual)
         group.MapGet("/resumen", async (
