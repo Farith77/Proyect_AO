@@ -19,11 +19,20 @@ namespace AO.Server.Services;
 /// </summary>
 public class TelemetryIngestionService : ITelemetryIngestionService
 {
+    private const int MaxProcessNameLength = 150;
+    private const int MaxWindowTitleLength = 500;
+
     private readonly TelemetryDbContext _context;
 
     public TelemetryIngestionService(TelemetryDbContext context)
     {
         _context = context;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value)) return string.Empty;
+        return value.Length <= maxLength ? value : value[..maxLength];
     }
 
     public async Task ProcesarLoteAsync(TelemetryBatchRequest request)
@@ -110,8 +119,8 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 registros.Add(new TelemetryRecord
                 {
                     DeviceTimestamp = DateTime.SpecifyKind(parsedTs, DateTimeKind.Utc),
-                    ProcessName = item.ProcessName ?? string.Empty,
-                    WindowTitle = item.WindowTitle ?? string.Empty,
+                    ProcessName = Truncate(item.ProcessName, MaxProcessNameLength),
+                    WindowTitle = Truncate(item.WindowTitle, MaxWindowTitleLength),
                     CpuPercentage = item.CpuPercentage,
                     RamUsageMb = item.RamUsageMb,
                     IdleSeconds = item.IdleSeconds,
@@ -166,8 +175,8 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                         Type = (TransactionType)txDto.Type,
                         DeltaSeconds = txDto.DeltaSeconds,
                         BalanceAfterSeconds = txDto.BalanceAfterSeconds,
-                        ProcessName = txDto.ProcessName ?? string.Empty,
-                        WindowTitle = txDto.WindowTitle ?? string.Empty,
+                        ProcessName = Truncate(txDto.ProcessName, MaxProcessNameLength),
+                        WindowTitle = Truncate(txDto.WindowTitle, MaxWindowTitleLength),
                         AppliedColor = (ListColor)txDto.AppliedColor,
                         AppliedLevel = (EvaluationLevel)txDto.AppliedLevel
                     });
@@ -185,19 +194,22 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                     continue;
                 }
 
+                string processName = Truncate(unk.ProcessName, MaxProcessNameLength);
+                string windowTitle = Truncate(unk.WindowTitle, MaxWindowTitleLength);
+
                 var existingUnk = await _context.UnknownResources
                     .FirstOrDefaultAsync(u =>
                         u.WorkstationId == workstation.MacAddress &&
-                        u.ProcessName == unk.ProcessName &&
-                        u.WindowTitle == unk.WindowTitle);
+                        u.ProcessName == processName &&
+                        u.WindowTitle == windowTitle);
 
                 if (existingUnk == null)
                 {
                     _context.UnknownResources.Add(new UnknownResourceEntity
                     {
                         WorkstationId = workstation.MacAddress,
-                        ProcessName = unk.ProcessName,
-                        WindowTitle = unk.WindowTitle,
+                        ProcessName = processName,
+                        WindowTitle = windowTitle,
                         TotalSecondsUsed = Math.Max(1.0, unk.TotalSecondsUsed),
                         LastSeenUtc = DateTime.UtcNow,
                         IsResolved = false
